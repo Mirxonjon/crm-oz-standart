@@ -353,12 +353,55 @@ return finduser
       else clean.push(row);
     }
 
+    // Naqsh bo'yicha tekshiruvning o'zi yetarli emas: skaner `username` ni
+    // fuzz qiladi, lekin `full_name` va `operator_number` ni Swagger'dagi
+    // namuna qiymatida qoldiradi. Shu sababli 2026-12-25 dagi hujumda
+    // yaratilgan hisoblarning qariyb uchdan ikkisi yuqoridagi qoidalarga
+    // tushmaydi (`aTXEsmII`, `bxss.me`, `)` kabi zararsiz ko'rinadiganlar).
+    //
+    // Ishonchliroq belgi — bir xil (full_name, operator_number) juftligi
+    // bilan ommaviy yaratilgan partiya. Uni shu yerda to'plab ko'rsatamiz:
+    // `ids` ni to'g'ridan-to'g'ri delete-users ga berish mumkin.
+    const bySignature = new Map<string, any>();
+
+    for (const user of users) {
+      const key = `${user.full_name ?? ''} ${user.operator_number ?? ''}`;
+      let group = bySignature.get(key);
+
+      if (!group) {
+        group = {
+          full_name: user.full_name,
+          operator_number: user.operator_number,
+          count: 0,
+          first_created: user.create_data,
+          last_created: user.create_data,
+          ids: [] as string[],
+        };
+        bySignature.set(key, group);
+      }
+
+      group.count++;
+      group.ids.push(user.id);
+      if (user.create_data < group.first_created) {
+        group.first_created = user.create_data;
+      }
+      if (user.create_data > group.last_created) {
+        group.last_created = user.create_data;
+      }
+    }
+
+    // Yakka hisoblar partiya emas — faqat takrorlanganlari qiziq.
+    const groups = [...bySignature.values()]
+      .filter((group) => group.count > 1)
+      .sort((a, b) => b.count - a.count);
+
     return {
       totals: {
         all: users.length,
         suspicious: suspicious.length,
         clean: clean.length,
       },
+      groups,
       suspicious,
       clean,
     };
